@@ -2,7 +2,7 @@ import { connect } from "cloudflare:sockets";
 
 const REVISION = "worker-stream-v2";
 const DIAG_REVISION = "worker-network-probe-v1";
-const MAX_PENDING_BYTES = 32 * 1024 * 1024;
+const MAX_PENDING_BYTES = 4 * 1024 * 1024;
 const MAX_DIAG_BYTES = 2 * 1024 * 1024;
 
 async function toBytes(data) {
@@ -228,8 +228,14 @@ export function createWorkerHandler(connectTCP) {
           startTCP();
           const writeStarted = Date.now();
           trace("tcp write start", { seq, bytes: chunk.byteLength, pending_bytes: pendingBytes });
-          await writer.write(chunk);
-          writtenBytes += chunk.byteLength;
+          const CHUNK_SIZE = 16384;
+          for (let offset = 0; offset < chunk.byteLength; offset += CHUNK_SIZE) {
+            if (closed) return;
+            const slice = chunk.subarray(offset, Math.min(offset + CHUNK_SIZE, chunk.byteLength));
+            await writer.ready;
+            await writer.write(slice);
+            writtenBytes += slice.byteLength;
+          }
           trace("tcp write end", {
             seq,
             bytes: chunk.byteLength,
